@@ -26,6 +26,7 @@ func _run() -> void:
 	_test_right_click_undeploys_all_units_on_hex()
 	_test_four_companies_can_stack_on_one_hex()
 	_test_occupied_hex_replacement_still_respects_validation_rules()
+	_test_battalion_first_placement_is_scoped_to_its_subordinate_companies()
 	_test_deployed_battalion_can_move_after_company_deployment()
 	_test_tree_model_is_hierarchical_and_collapsed_by_default()
 	await _test_specific_role_is_visible_and_preserved_in_snapshots()
@@ -624,8 +625,50 @@ func _test_occupied_hex_replacement_still_respects_validation_rules() -> void:
 	var deployments: Dictionary = GameState.players[0].get("deployments", {})
 	_assert_equal(2, deployments.size(), "Validation should reject battalion replacement when companies remain deployed.")
 	_assert_equal("co_a", _first_deployed_unit_id_at_hex(deployments, "1,0"), "Existing occupied hex entry should remain unchanged when validation fails.")
-	_assert_true(String(screen.status_label.text).contains("Cannot place a battalion after companies are deployed"), "Expected validation status message when battalion placement is blocked. actual=%s" % String(screen.status_label.text))
+	_assert_true(String(screen.status_label.text).contains("Cannot place a battalion after companies are deployed in this hex."), "Expected validation status message when battalion placement is blocked. actual=%s" % String(screen.status_label.text))
 
+	_cleanup_screen(screen)
+
+func _test_battalion_first_placement_is_scoped_to_its_subordinate_companies() -> void:
+	_reset_state(GameState.Phase.DEPLOYMENT_P1)
+	GameState.territory_map = {
+		"0,0": GameState.TerritoryOwnership.PLAYER_1,
+		"0,1": GameState.TerritoryOwnership.PLAYER_1,
+		"0,2": GameState.TerritoryOwnership.PLAYER_1,
+		"0,3": GameState.TerritoryOwnership.PLAYER_1
+	}
+	var first_battalion := _battalion("reg_1_bn_1", "1st Battalion")
+	first_battalion["children"] = [_company("reg_1_co_a", "A Company"), _company("reg_1_co_b", "B Company")]
+	var second_battalion := _battalion("reg_2_bn_1", "1st Battalion")
+	second_battalion["children"] = [_company("reg_2_co_a", "A Company"), _company("reg_2_co_b", "B Company")]
+	var sibling_battalion := _battalion("reg_2_bn_2", "2nd Battalion")
+	sibling_battalion["children"] = [_company("reg_2_bn_2_co_a", "A Company"), _company("reg_2_bn_2_co_b", "B Company")]
+	GameState.players[0]["division_tree"] = _root_with_children([
+		{"id": "reg_1", "name": "1st Regiment", "size": "regiment", "children": [first_battalion]},
+		{"id": "reg_2", "name": "2nd Regiment", "size": "regiment", "children": [second_battalion, sibling_battalion]}
+	])
+
+	var screen := _spawn_screen()
+	_select_unit_by_id(screen, "reg_1_co_a")
+	screen.hex_map_view.hex_selected.emit(0, 0)
+	_select_unit_by_id(screen, "reg_1_co_b")
+	screen.hex_map_view.hex_selected.emit(0, 0)
+
+	_select_unit_by_id(screen, "reg_2_bn_1")
+	screen.hex_map_view.hex_selected.emit(0, 1)
+	var deployments: Dictionary = GameState.players[0]["deployments"]
+	_assert_equal(2, _deployment_units_at_hex(deployments, "0,0").size(), "Both first-regiment companies should stay deployed.")
+	_assert_equal("reg_2_bn_1", _first_deployed_unit_id_at_hex(deployments, "0,1"), "First-regiment companies must not block the second regiment's battalion from an empty hex.")
+	_assert_true(String(screen.status_label.text).begins_with("Placed"), "The second-regiment battalion should report successful first placement.")
+
+	_select_unit_by_id(screen, "reg_2_bn_2_co_a")
+	screen.hex_map_view.hex_selected.emit(0, 2)
+	_select_unit_by_id(screen, "reg_2_bn_2")
+	screen.hex_map_view.hex_selected.emit(0, 3)
+	deployments = GameState.players[0]["deployments"]
+	_assert_equal("reg_2_bn_2_co_a", _first_deployed_unit_id_at_hex(deployments, "0,2"), "The selected battalion's own company should stay deployed.")
+	_assert_false(deployments.has("0,3"), "A deployed subordinate company should still block first placement even on an empty hex.")
+	_assert_true(String(screen.status_label.text).contains("its subordinate companies are deployed"), "The subordinate-company placement restriction should still be reported.")
 	_cleanup_screen(screen)
 
 func _test_deployed_battalion_can_move_after_company_deployment() -> void:

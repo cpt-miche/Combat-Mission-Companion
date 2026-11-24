@@ -1193,11 +1193,12 @@ func _deployment_units_from_variant(deployment_variant: Variant) -> Array[Dictio
 func _battalion_with_deployed_companies_block_reason(unit_snapshot: Dictionary, deployments: Dictionary, unit_id: String) -> String:
 	if String(unit_snapshot.get("size", "")).to_lower() != "battalion":
 		return ""
+	var descendant_unit_ids := _descendant_unit_ids_for_unit_id(unit_id)
 	for deployed_unit in _deployed_unit_snapshots(deployments):
-		if String(deployed_unit.get("id", "")) == unit_id:
+		if not descendant_unit_ids.has(String(deployed_unit.get("id", ""))):
 			continue
 		if String(deployed_unit.get("size", "")).to_lower() == "company":
-			return "Cannot place a battalion after companies are deployed."
+			return "Cannot place a battalion after its subordinate companies are deployed."
 	return ""
 
 func _add_deployment_unit_at_key(deployments: Dictionary, key: String, unit_snapshot: Dictionary) -> void:
