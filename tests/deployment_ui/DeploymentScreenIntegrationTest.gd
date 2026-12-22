@@ -26,6 +26,7 @@ func _run() -> void:
 	_test_right_click_undeploys_all_units_on_hex()
 	_test_four_companies_can_stack_on_one_hex()
 	_test_occupied_hex_replacement_still_respects_validation_rules()
+	_test_battalion_placement_only_checks_its_own_deployed_companies()
 	_test_deployed_battalion_can_move_after_company_deployment()
 	_test_tree_model_is_hierarchical_and_collapsed_by_default()
 	await _test_specific_role_is_visible_and_preserved_in_snapshots()
@@ -625,6 +626,38 @@ func _test_occupied_hex_replacement_still_respects_validation_rules() -> void:
 	_assert_equal(2, deployments.size(), "Validation should reject battalion replacement when companies remain deployed.")
 	_assert_equal("co_a", _first_deployed_unit_id_at_hex(deployments, "1,0"), "Existing occupied hex entry should remain unchanged when validation fails.")
 	_assert_true(String(screen.status_label.text).contains("Cannot place a battalion after companies are deployed"), "Expected validation status message when battalion placement is blocked. actual=%s" % String(screen.status_label.text))
+
+	_cleanup_screen(screen)
+
+func _test_battalion_placement_only_checks_its_own_deployed_companies() -> void:
+	_reset_state(GameState.Phase.DEPLOYMENT_P1)
+	for key in ["0,0", "1,0", "2,0", "0,1"]:
+		GameState.territory_map[key] = GameState.TerritoryOwnership.PLAYER_1
+	var battalion_a := _battalion("scope_bn_a", "1st Battalion")
+	battalion_a["children"] = [_company("scope_co_a", "A Company"), _company("scope_co_b", "B Company")]
+	var battalion_b := _battalion("scope_bn_b", "2nd Battalion")
+	battalion_b["children"] = [_company("scope_co_c", "C Company")]
+	var battalion_c := _battalion("scope_bn_c", "3rd Battalion")
+	GameState.players[0]["division_tree"] = _root_with_children([battalion_a, battalion_b, battalion_c])
+
+	var screen := _spawn_screen()
+	_select_unit_by_id(screen, "scope_co_a")
+	screen._on_hex_selected(0, 0)
+	_select_unit_by_id(screen, "scope_co_c")
+	screen._on_hex_selected(1, 0)
+	_select_unit_by_id(screen, "scope_bn_c")
+	screen._on_hex_selected(2, 0)
+
+	var deployments: Dictionary = GameState.players[0].get("deployments", {})
+	_assert_equal("scope_co_a", _first_deployed_unit_id_at_hex(deployments, "0,0"), "1st Battalion's company should remain deployed.")
+	_assert_equal("scope_co_c", _first_deployed_unit_id_at_hex(deployments, "1,0"), "2nd Battalion's company should remain deployed.")
+	_assert_equal("scope_bn_c", _first_deployed_unit_id_at_hex(deployments, "2,0"), "Other battalions' companies should not stop 3rd Battalion from deploying onto an empty hex.")
+
+	_select_unit_by_id(screen, "scope_bn_a")
+	screen._on_hex_selected(0, 1)
+	deployments = GameState.players[0].get("deployments", {})
+	_assert_false(deployments.has("0,1"), "A battalion with one of its own companies deployed must still be blocked.")
+	_assert_true(String(screen.status_label.text).contains("companies are deployed"), "Expected the reason to mention deployed companies.")
 
 	_cleanup_screen(screen)
 
